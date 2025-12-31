@@ -1,0 +1,582 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Bulk Verify Uploads (Console Debug)</title>
+  <style>
+    :root { --bg:#0b1020; --card:#121a33; --muted:#93a4c7; --text:#eaf0ff; --line:#243053; }
+    *{box-sizing:border-box}
+    body{margin:0;font:14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,Cantarell,Noto Sans,sans-serif;background:linear-gradient(180deg,#070b16, var(--bg));color:var(--text)}
+    .wrap{max-width:1200px;margin:0 auto;padding:24px}
+    .grid{display:grid;grid-template-columns:1fr;gap:16px}
+    @media(min-width:980px){ .grid{grid-template-columns:420px 1fr} }
+    .card{background:rgba(18,26,51,.9);border:1px solid rgba(36,48,83,.9);border-radius:14px;padding:16px}
+    h1{font-size:18px;margin:0 0 6px 0}
+    h2{font-size:14px;margin:0 0 10px 0;color:#d8e3ff}
+    label{display:block;font-size:12px;color:var(--muted);margin:10px 0 6px}
+    input[type="text"],input[type="password"],textarea{
+      width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--line);
+      background:#0c132a;color:var(--text);outline:none
+    }
+    textarea{min-height:78px;resize:vertical}
+    input[type="file"]{width:100%}
+    button{
+      border:1px solid var(--line);background:#0c132a;color:var(--text);
+      padding:10px 12px;border-radius:10px;cursor:pointer
+    }
+    button:hover{border-color:#3b4a7f}
+    button.primary{background:#17306a;border-color:#2b4fb2}
+    button.primary:hover{background:#1a3577}
+    button:disabled{opacity:.6;cursor:not-allowed}
+    .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+    .pill{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);padding:4px 10px;border-radius:999px;color:var(--muted)}
+    .muted{color:var(--muted)}
+    .small{font-size:12px}
+    .hr{height:1px;background:var(--line);margin:12px 0}
+    .table{width:100%;border-collapse:separate;border-spacing:0 10px}
+    .table thead th{font-size:12px;color:var(--muted);font-weight:600;text-align:left;padding:0 10px}
+    .item{background:#0b1227;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+    .item td{padding:10px;vertical-align:top}
+    .thumb{width:96px;height:54px;border-radius:10px;background:#06102a;border:1px solid #1b2a52;display:flex;align-items:center;justify-content:center;overflow:hidden;flex:0 0 auto}
+    .thumb img{width:100%;height:100%;object-fit:cover;display:block}
+    a{color:#9fd3ff}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="row" style="justify-content:space-between;margin-bottom:12px">
+      <div>
+        <h1>Bulk Verify Uploads — Console Debug</h1>
+        <div class="small muted">Open DevTools → Console. This version logs only to the browser console.</div>
+      </div>
+      <div class="row">
+        <span class="pill">Auth: <b id="authState">unknown</b></span>
+        <span class="pill">Bucket: <b id="bucketLabel">Storage</b></span>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h2>Connect</h2>
+        <label>Supabase URL</label>
+        <input id="supabaseUrl" type="text" placeholder="https://xxxx.supabase.co" />
+
+        <label>Supabase anon key</label>
+        <textarea id="supabaseAnon" placeholder="paste anon key"></textarea>
+
+        <label>Storage bucket name</label>
+        <input id="bucketName" type="text" value="Storage" />
+
+        <div class="hr"></div>
+
+        <h2>Auth (email/password)</h2>
+        <div class="row">
+          <div style="flex:1;min-width:180px">
+            <label>Email</label>
+            <input id="email" type="text" placeholder="you@example.com" />
+          </div>
+          <div style="flex:1;min-width:180px">
+            <label>Password</label>
+            <input id="password" type="password" placeholder="••••••••" />
+          </div>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <button class="primary" id="btnSignIn">Sign in</button>
+          <button id="btnSignOut">Sign out</button>
+          <button id="btnSaveConfig">Save config</button>
+        </div>
+
+        <div class="hr"></div>
+
+        <h2>Inputs</h2>
+        <label>YouTube API key</label>
+        <input id="ytKey" type="text" placeholder="paste YouTube API key" />
+
+        <label>Links file (.txt; one per line)</label>
+        <input id="linksFile" type="file" accept=".txt,text/plain" />
+
+        <label>MP4 folder</label>
+        <input id="folderPicker" type="file" webkitdirectory directory multiple />
+
+        <div class="row" style="margin-top:10px">
+          <button class="primary" id="btnBuild">Build batch</button>
+          <button id="btnFetchMeta" disabled>Fetch metadata</button>
+          <button id="btnCheckVerified" disabled>Check already verified</button>
+          <button class="primary" id="btnUploadAll" disabled>Upload all</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Batch</h2>
+        <div class="small muted" id="counts">No batch yet.</div>
+
+        <table class="table">
+          <thead>
+            <tr>
+              <th style="width:420px">Video</th>
+              <th>Title / Artist</th>
+              <th style="width:220px">File + Action</th>
+            </tr>
+          </thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- IMPORTANT: Supabase JS must load or window.supabase will be undefined -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+  <script>
+    // ====== Absolute first thing: if YOU don't see this log, the script isn't running at all.
+    console.log("%c[BulkUpload] script tag executing", "color:#9fd3ff;font-weight:700");
+    console.log("[BulkUpload] page URL:", location.href);
+
+    // Catch *everything* that would otherwise silently fail
+    window.onerror = function (msg, src, line, col, err) {
+      console.error("[BulkUpload] window.onerror", { msg, src, line, col, err });
+    };
+    window.onunhandledrejection = function (ev) {
+      console.error("[BulkUpload] unhandledrejection", ev.reason);
+    };
+
+    const $ = (id) => document.getElementById(id);
+    const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+    let supabase = null;
+    let items = [];
+
+    function extractVideoId(url) {
+      if (!url) return null;
+      try {
+        const u = new URL(url.trim());
+        if (u.hostname.includes("youtu.be")) return u.pathname.replace("/", "").trim() || null;
+        const v = u.searchParams.get("v");
+        if (v) return v.trim();
+        const m = u.pathname.match(/\/shorts\/([a-zA-Z0-9_-]{6,})/);
+        if (m && m[1]) return m[1];
+        const e = u.pathname.match(/\/embed\/([a-zA-Z0-9_-]{6,})/);
+        if (e && e[1]) return e[1];
+        return null;
+      } catch {
+        const s = url.trim();
+        if (/^[a-zA-Z0-9_-]{10,}$/.test(s)) return s;
+        return null;
+      }
+    }
+    function normalizeYouTubeUrl(input) {
+      const id = extractVideoId(input);
+      return id ? `https://www.youtube.com/watch?v=${id}` : null;
+    }
+    function basenameNoExt(filename) {
+      const base = filename.split("/").pop();
+      const dot = base.lastIndexOf(".");
+      return dot >= 0 ? base.slice(0, dot) : base;
+    }
+    function extLower(filename) {
+      const base = filename.split("/").pop();
+      const dot = base.lastIndexOf(".");
+      return dot >= 0 ? base.slice(dot + 1).toLowerCase() : "";
+    }
+    function guessContentType(fileName) {
+      const ext = extLower(fileName);
+      if (ext === "mp4") return "video/mp4";
+      if (ext === "webm") return "video/webm";
+      if (ext === "mkv") return "video/x-matroska";
+      return "application/octet-stream";
+    }
+
+    function saveConfig() {
+      const cfg = {
+        supabaseUrl: $("supabaseUrl").value.trim(),
+        supabaseAnon: $("supabaseAnon").value.trim(),
+        bucketName: $("bucketName").value.trim() || "Storage",
+        ytKey: $("ytKey").value.trim()
+      };
+      localStorage.setItem("bulkUploadCfg", JSON.stringify(cfg));
+      $("bucketLabel").textContent = cfg.bucketName;
+      console.log("[BulkUpload] Saved config:", cfg);
+      tryInitSupabase();
+    }
+    function loadConfig() {
+      const raw = localStorage.getItem("bulkUploadCfg");
+      console.log("[BulkUpload] loadConfig raw:", raw);
+      if (!raw) return;
+      try {
+        const cfg = JSON.parse(raw);
+        $("supabaseUrl").value = cfg.supabaseUrl || "";
+        $("supabaseAnon").value = cfg.supabaseAnon || "";
+        $("bucketName").value = cfg.bucketName || "Storage";
+        $("ytKey").value = cfg.ytKey || "";
+        $("bucketLabel").textContent = cfg.bucketName || "Storage";
+      } catch (e) {
+        console.error("[BulkUpload] loadConfig parse error:", e);
+      }
+    }
+
+    function tryInitSupabase() {
+      const url = $("supabaseUrl").value.trim();
+      const key = $("supabaseAnon").value.trim();
+      console.log("[BulkUpload] tryInitSupabase()", { urlPresent: !!url, keyPresent: !!key, supabaseCdn: !!window.supabase });
+
+      if (!window.supabase) {
+        console.error("[BulkUpload] Supabase CDN did not load. window.supabase is undefined.");
+        console.error("[BulkUpload] If you opened this with file://, try serving it via a local server.");
+        supabase = null;
+        return;
+      }
+      if (!url || !key) { supabase = null; return; }
+
+      supabase = window.supabase.createClient(url, key);
+      console.log("[BulkUpload] Supabase client created:", supabase);
+
+      supabase.auth.onAuthStateChange((event, session) => {
+        console.log("[BulkUpload] onAuthStateChange:", event, { hasSession: !!session });
+        refreshAuthState().catch(console.error);
+      });
+
+      refreshAuthState().catch(console.error);
+    }
+
+    async function refreshAuthState() {
+      if (!supabase) {
+        $("authState").textContent = "no client";
+        return;
+      }
+      const { data, error } = await supabase.auth.getSession();
+      console.log("[BulkUpload] auth.getSession:", { data, error });
+      $("authState").textContent = data?.session ? "signed in" : "signed out";
+      $("btnCheckVerified").disabled = !data?.session || items.length === 0;
+      $("btnUploadAll").disabled = !data?.session || items.length === 0;
+    }
+
+    async function signIn() {
+      if (!supabase) return alert("Configure Supabase first.");
+      const email = $("email").value.trim();
+      const password = $("password").value;
+      console.log("[BulkUpload] signIn attempt:", { emailPresent: !!email, passwordPresent: !!password });
+      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+      console.log("[BulkUpload] signIn result:", { data, error });
+      if (error) return alert(error.message);
+      await refreshAuthState();
+    }
+    async function signOut() {
+      if (!supabase) return;
+      const { error } = await supabase.auth.signOut();
+      console.log("[BulkUpload] signOut:", { error });
+      await refreshAuthState();
+    }
+
+    async function readLinksFile(file) {
+      console.log("[BulkUpload] readLinksFile:", { name: file.name, size: file.size, type: file.type });
+      const text = await file.text();
+      console.log("[BulkUpload] links sample:", text.slice(0, 300));
+      const lines = text.split(/\r?\n/).map(s => s.trim()).filter(Boolean).filter(l => !l.startsWith("#"));
+      console.log("[BulkUpload] parsed link count:", lines.length);
+      return lines;
+    }
+
+    function buildFileIndex(files) {
+      const map = new Map();
+      for (const f of files) {
+        const base = basenameNoExt(f.webkitRelativePath || f.name);
+        if (!map.has(base)) map.set(base, []);
+        map.get(base).push(f);
+      }
+      console.log("[BulkUpload] buildFileIndex:", { filesCount: files.length, uniqueBases: map.size });
+      return map;
+    }
+
+    function findMatchingFile(videoId, allFiles, indexByBase) {
+      if (indexByBase.has(videoId)) {
+        const arr = indexByBase.get(videoId);
+        const mp4 = arr.find(x => extLower(x.name) === "mp4") || arr[0];
+        console.log("[BulkUpload] match exact:", videoId, "->", mp4?.name);
+        return mp4 || null;
+      }
+      for (const f of allFiles) {
+        const base = basenameNoExt(f.webkitRelativePath || f.name);
+        if (base.includes(videoId)) {
+          console.log("[BulkUpload] match contains:", videoId, "->", f.name);
+          return f;
+        }
+      }
+      console.warn("[BulkUpload] no match for videoId:", videoId);
+      return null;
+    }
+
+    async function buildBatch() {
+      console.log("[BulkUpload] buildBatch START");
+      if (!supabase) return alert("Enter Supabase URL + anon key first.");
+
+      const linksFile = $("linksFile").files?.[0];
+      const folderFiles = Array.from($("folderPicker").files || []);
+      console.log("[BulkUpload] inputs:", { hasLinksFile: !!linksFile, folderFilesCount: folderFiles.length });
+
+      if (!linksFile) return alert("Pick a links .txt file");
+      if (folderFiles.length === 0) return alert("Pick a folder containing mp4 files");
+
+      const links = await readLinksFile(linksFile);
+      const indexByBase = buildFileIndex(folderFiles);
+
+      items = links.map((rawUrl, idx) => {
+        const normUrl = normalizeYouTubeUrl(rawUrl);
+        const videoId = normUrl ? extractVideoId(normUrl) : null;
+        const file = videoId ? findMatchingFile(videoId, folderFiles, indexByBase) : null;
+        return {
+          idx, rawUrl, normUrl, videoId,
+          title: "",
+          artist: "",
+          channelTitle: "",
+          thumb: "",
+          file,
+          exists: false,
+          status: !normUrl ? "Bad URL" : (file ? "Ready" : "Missing file")
+        };
+      });
+
+      console.log("[BulkUpload] batch built. first 3 items:", items.slice(0,3));
+      renderTable();
+      updateCounts();
+      $("btnFetchMeta").disabled = items.length === 0;
+      await refreshAuthState();
+    }
+
+    function updateCounts() {
+      const total = items.length;
+      const ready = items.filter(x => x.normUrl && x.file && !x.exists).length;
+      const exists = items.filter(x => x.exists).length;
+      const missing = items.filter(x => x.normUrl && !x.file).length;
+      $("counts").textContent = `Items: ${total} | Ready: ${ready} | Exists: ${exists} | Missing file: ${missing}`;
+      console.log("[BulkUpload] counts:", { total, ready, exists, missing });
+    }
+
+    function renderTable() {
+      const tb = $("tbody");
+      tb.innerHTML = "";
+      for (const it of items) {
+        const tr = document.createElement("tr");
+        tr.className = "item";
+        tr.dataset.idx = it.idx;
+        tr.innerHTML = `
+          <td>
+            <div class="row" style="align-items:flex-start">
+              <div class="thumb">${it.thumb ? `<img src="${it.thumb}" />` : `<span class="muted small">no thumb</span>`}</div>
+              <div>
+                <div class="small muted">YouTube</div>
+                <div><a href="${it.normUrl || it.rawUrl}" target="_blank" rel="noreferrer">${it.videoId || it.rawUrl}</a></div>
+                <div class="small muted" style="margin-top:6px">Status: <b>${it.exists ? "Already verified" : it.status}</b></div>
+              </div>
+            </div>
+          </td>
+          <td>
+            <label class="small muted" style="margin:0 0 6px">Title</label>
+            <input type="text" data-field="title" value="${(it.title||"").replace(/"/g,"&quot;")}" placeholder="DB title" />
+            <label class="small muted">Artist</label>
+            <input type="text" data-field="artist" value="${(it.artist||"").replace(/"/g,"&quot;")}" placeholder="notes.artist" />
+          </td>
+          <td>
+            <div class="small muted">File</div>
+            <div class="small" style="margin:4px 0 8px">${it.file ? (it.file.webkitRelativePath || it.file.name) : "—"}</div>
+            <div class="row">
+              <button class="primary" data-action="upload" ${it.exists || !it.file || !it.normUrl ? "disabled" : ""}>Upload</button>
+            </div>
+          </td>
+        `;
+        tb.appendChild(tr);
+      }
+
+      tb.querySelectorAll("input[data-field]").forEach(inp => {
+        inp.addEventListener("input", (e) => {
+          const row = e.target.closest("tr");
+          const idx = Number(row.dataset.idx);
+          const it = items.find(x => x.idx === idx);
+          const field = e.target.dataset.field;
+          it[field] = e.target.value;
+          console.log("[BulkUpload] edit:", { idx, field, value: it[field] });
+        });
+      });
+
+      tb.querySelectorAll('button[data-action="upload"]').forEach(btn => {
+        btn.addEventListener("click", async (e) => {
+          const row = e.target.closest("tr");
+          const idx = Number(row.dataset.idx);
+          const it = items.find(x => x.idx === idx);
+          console.log("[BulkUpload] upload clicked:", it);
+          await uploadSingle(it);
+        });
+      });
+    }
+
+    async function fetchYouTubeDetails(videoId, apiKey) {
+      const url = new URL("https://www.googleapis.com/youtube/v3/videos");
+      url.searchParams.set("part", "snippet");
+      url.searchParams.set("id", videoId);
+      url.searchParams.set("key", apiKey);
+
+      console.log("[BulkUpload] YouTube fetch:", url.toString());
+      const res = await fetch(url.toString());
+      console.log("[BulkUpload] YouTube status:", res.status);
+      const json = await res.json().catch(() => ({}));
+      console.log("[BulkUpload] YouTube json:", json);
+      if (!res.ok) throw new Error(json?.error?.message || `YouTube error ${res.status}`);
+
+      const it = json.items && json.items[0];
+      if (!it?.snippet) return null;
+      const sn = it.snippet;
+      const t = sn.thumbnails || {};
+      const thumb = (t.medium && t.medium.url) || (t.default && t.default.url) || (t.high && t.high.url) || "";
+      return { title: sn.title || "", channelTitle: sn.channelTitle || "", thumb };
+    }
+
+    async function fetchAllMetadata() {
+      const apiKey = $("ytKey").value.trim();
+      if (!apiKey) return alert("Add YouTube API key first.");
+      console.log("[BulkUpload] fetchAllMetadata START");
+      for (const it of items) {
+        if (!it.videoId) continue;
+        try {
+          const d = await fetchYouTubeDetails(it.videoId, apiKey);
+          if (d) {
+            it.title = it.title || d.title;
+            it.artist = it.artist || d.channelTitle;
+            it.channelTitle = d.channelTitle;
+            it.thumb = d.thumb;
+          }
+        } catch (e) {
+          console.error("[BulkUpload] metadata error:", it.videoId, e);
+        }
+        await sleep(80);
+      }
+      renderTable();
+      console.log("[BulkUpload] fetchAllMetadata DONE");
+    }
+
+    async function checkExistsBySourceUrl(normUrl) {
+      console.log("[BulkUpload] DB exists check:", normUrl);
+      const { data, error } = await supabase.from("videos").select("id").eq("source_url", normUrl).limit(1).maybeSingle();
+      console.log("[BulkUpload] exists result:", { data, error });
+      if (error) throw error;
+      return !!data;
+    }
+
+    async function checkAllVerified() {
+      console.log("[BulkUpload] checkAllVerified START");
+      const { data: userData, error: userErr } = await supabase.auth.getUser();
+      console.log("[BulkUpload] auth.getUser:", { userData, userErr });
+      if (userErr || !userData?.user) return alert("Sign in first.");
+
+      for (const it of items) {
+        if (!it.normUrl) continue;
+        try {
+          it.exists = await checkExistsBySourceUrl(it.normUrl);
+          it.status = it.exists ? "Already verified" : (it.file ? "Ready" : "Missing file");
+        } catch (e) {
+          console.error("[BulkUpload] exists check error:", it.normUrl, e);
+          it.status = "Error checking DB";
+        }
+        await sleep(40);
+      }
+      renderTable();
+      updateCounts();
+      console.log("[BulkUpload] checkAllVerified DONE");
+    }
+
+    async function uploadToBucket(file, bucketName) {
+      const ext = extLower(file.name) || "bin";
+      const name = `${Date.now()}-${Math.random().toString(16).slice(2)}.${ext}`;
+      console.log("[BulkUpload] Storage upload:", { bucketName, file: file.name, size: file.size, type: file.type, uploadName: name });
+
+      const { data, error } = await supabase.storage.from(bucketName).upload(name, file, {
+        cacheControl: "3600",
+        upsert: false,
+        contentType: guessContentType(file.name),
+      });
+
+      console.log("[BulkUpload] Storage upload result:", { data, error });
+      if (error) throw error;
+
+      const { data: pub } = supabase.storage.from(bucketName).getPublicUrl(data.path);
+      console.log("[BulkUpload] Public URL:", pub);
+      return { path: data.path, publicUrl: pub.publicUrl };
+    }
+
+    async function uploadSingle(it) {
+      console.log("[BulkUpload] uploadSingle START:", it);
+      const bucketName = $("bucketName").value.trim() || "Storage";
+
+      const { data: userData, error: userErr } = await supabase.auth.getUser();
+      console.log("[BulkUpload] auth.getUser before upload:", { userData, userErr });
+      if (userErr || !userData?.user) return alert("Sign in first.");
+
+      if (!it.normUrl || !it.file) return alert("Missing URL or file.");
+      if (!it.title) it.title = it.videoId || "Untitled";
+
+      // recheck exists
+      const existsNow = await checkExistsBySourceUrl(it.normUrl);
+      console.log("[BulkUpload] existsNow:", existsNow);
+      if (existsNow) {
+        it.exists = true;
+        it.status = "Already verified";
+        renderTable();
+        updateCounts();
+        return;
+      }
+
+      const up = await uploadToBucket(it.file, bucketName);
+
+      const payload = {
+        title: it.title,
+        file_path: up.path,
+        file_url: up.publicUrl,
+        source_url: it.normUrl,
+        uploaded_by: userData.user.id,
+        notes: JSON.stringify({ artist: it.artist || "", originalTitle: null, originalArtist: null })
+      };
+      console.log("[BulkUpload] DB insert payload:", payload);
+
+      const { data, error } = await supabase.from("videos").insert(payload).select("id");
+      console.log("[BulkUpload] DB insert result:", { data, error });
+      if (error) throw error;
+
+      it.exists = true;
+      it.status = "Uploaded";
+      renderTable();
+      updateCounts();
+      console.log("[BulkUpload] uploadSingle DONE:", it.videoId, "row:", data?.[0]?.id);
+    }
+
+    async function uploadAll() {
+      console.log("[BulkUpload] uploadAll START");
+      const uploadables = items.filter(x => x.normUrl && x.file && !x.exists);
+      console.log("[BulkUpload] uploadables:", uploadables.length);
+      for (const it of uploadables) {
+        try { await uploadSingle(it); }
+        catch (e) { console.error("[BulkUpload] uploadAll item error:", it.videoId, e); }
+        await sleep(80);
+      }
+      console.log("[BulkUpload] uploadAll DONE");
+    }
+
+    // Wire up events
+    document.addEventListener("DOMContentLoaded", () => {
+      console.log("[BulkUpload] DOMContentLoaded");
+      loadConfig();
+      tryInitSupabase();
+
+      $("btnSaveConfig").addEventListener("click", saveConfig);
+      $("btnSignIn").addEventListener("click", () => signIn().catch(console.error));
+      $("btnSignOut").addEventListener("click", () => signOut().catch(console.error));
+      $("btnBuild").addEventListener("click", () => buildBatch().catch(console.error));
+      $("btnFetchMeta").addEventListener("click", () => fetchAllMetadata().catch(console.error));
+      $("btnCheckVerified").addEventListener("click", () => checkAllVerified().catch(console.error));
+      $("btnUploadAll").addEventListener("click", () => uploadAll().catch(console.error));
+
+      $("supabaseUrl").addEventListener("input", tryInitSupabase);
+      $("supabaseAnon").addEventListener("input", tryInitSupabase);
+      $("bucketName").addEventListener("input", () => $("bucketLabel").textContent = $("bucketName").value.trim() || "Storage");
+    });
+  </script>
+</body>
+</html>
